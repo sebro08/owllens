@@ -1,0 +1,18 @@
+[project]
+name = "owllens"
+version = "0.1.0"
+description = "OwlLens: credit risk data platform for a fictitious Costa Rican lender (portfolio project)."
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # Spanish accents in strings and comments are intended

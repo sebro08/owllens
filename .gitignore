@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Generated data (reproducible with: .\owl generate)
+data/*
+!data/.gitkeep
+
+# ML / tooling artifacts (later weeks)
+mlruns/
+mlartifacts/
+dbt/**/target/
+dbt/**/logs/
+dbt/**/dbt_packages/
+*.duckdb
+*.duckdb.wal
+
+# Secrets: never commit credentials
+.env
+*.pem
+.aws/
+terraform.tfstate*
+.terraform/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
