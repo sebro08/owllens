@@ -17,7 +17,7 @@ El proyecto genera datos sintéticos de clientes, préstamos, pagos y movimiento
 
 **Pregunta de negocio:** ¿a quién se le presta, con qué nivel de riesgo y cómo evoluciona la morosidad de la cartera por producto, segmento, región y mes?
 
-> **Aviso:** los datos y el modelo son 100 % sintéticos y educativos. No es un sistema real de decisión de crédito ni asesoría financiera.
+> Los datos y el modelo son 100 % sintéticos y educativos. No es un sistema real de decisión de crédito ni asesoría financiera.
 
 ### Arquitectura
 
@@ -38,7 +38,7 @@ Todo corre en local con DuckDB y Parquet, a costo cero. Orquestación con Airflo
 | Semana | Objetivo | Estado |
 |---|---|---|
 | 1 | Generador de datos sintéticos, estructura del repo, capa bronze | Hecho |
-| 2 | dbt (silver y gold), esquema estrella, cubos de morosidad, Airflow | Pendiente |
+| 2 | dbt (silver y gold), esquema estrella, cubos de morosidad, Airflow | Hecho |
 | 3 | ML: clasificación de movimientos, modelo de riesgo, SHAP, MLflow | Pendiente |
 | 4 | Scoring por lotes, dashboard, CI, documentación | Pendiente |
 
@@ -51,8 +51,11 @@ git clone https://github.com/sebro08/owllens.git
 cd owllens
 .\owl setup        # crea .venv e instala dependencias
 .\owl generate     # genera 10.000 clientes en data\bronze (~1-2 minutos)
+.\owl dbt          # construye silver y gold con dbt y corre los tests de datos (~20 s)
 .\owl test         # ejecuta los tests
 ```
+
+`.\owl pipeline` hace `generate` + `dbt` de una vez. Para correrlo orquestado con Airflow en Docker: `.\owl airflow-up` y abre http://localhost:8080 ([orchestration/README.md](orchestration/README.md)).
 
 `.\owl help` lista todas las tareas. En Linux o macOS: `make setup generate test`.
 
@@ -69,13 +72,21 @@ cd owllens
 
 Detalles del diseño del generador: [docs/generador.md](docs/generador.md).
 
+### Capas silver y gold (dbt)
+
+- **silver**: datos limpios en DuckDB (duplicados, formatos, monedas, valores atípicos marcados).
+- **gold**: esquema estrella en Parquet (`data/gold`): `fact_loans`, `fact_monthly_payments`, `fact_transactions`, `dim_client` (SCD tipo 2), `dim_product`, `dim_branch`, `dim_expense_category`, `dim_date`.
+- **cubos**: `cube_delinquency` (CUBE), `cube_vintage` (GROUPING SETS), `cube_portfolio` (ROLLUP).
+
+Diseño y decisiones: [docs/modelo-datos.md](docs/modelo-datos.md).
+
 ### Estructura del repositorio
 
 ```
 generator/      Generador de datos sintéticos (Python)
 tests/          Tests automáticos
-dbt/            Transformaciones silver y gold (semana 2)
-orchestration/  DAGs de Airflow en Docker (semana 2)
+dbt/            Transformaciones silver y gold, tests y cubos
+orchestration/  Airflow en Docker y el DAG del pipeline
 ml/             Modelos de clasificación y riesgo (semana 3)
 dashboard/      App de Streamlit (semana 4)
 infra/          Infraestructura opcional en AWS (más adelante)
@@ -93,7 +104,7 @@ It generates synthetic clients, loans, payments and bank transactions; processes
 
 **Business question:** who do we lend to, at what risk, and how does portfolio delinquency evolve by product, segment, region and month?
 
-> **Disclaimer:** data and models are 100% synthetic and for education only. This is not a real credit decision system or financial advice.
+> Data and models are 100% synthetic and for education only. This is not a real credit decision system or financial advice.
 
 ### Quick start (Windows)
 
@@ -101,7 +112,7 @@ It generates synthetic clients, loans, payments and bank transactions; processes
 git clone https://github.com/sebro08/owllens.git
 cd owllens
 .\owl setup
-.\owl generate
+.\owl pipeline     # generator + dbt (silver, gold, data tests)
 .\owl test
 ```
 
@@ -113,4 +124,4 @@ Python (numpy, pandas, pyarrow) · DuckDB · Parquet · dbt-core · Airflow (Doc
 
 ### Status
 
-Week 1 (synthetic data generator and bronze layer) is done. Weeks 2-4 add dbt models, orchestration, ML and the dashboard. Generator design notes (Spanish): [docs/generador.md](docs/generador.md).
+Week 1 (synthetic data generator, bronze layer) and week 2 (dbt silver and gold layers, star schema with an SCD type 2 client dimension, delinquency OLAP cubes, 100+ data tests, Airflow DAG in Docker) are done. Weeks 3-4 add ML and the dashboard. Design notes (Spanish): [docs/generador.md](docs/generador.md), [docs/modelo-datos.md](docs/modelo-datos.md).

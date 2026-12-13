@@ -1,0 +1,10 @@
+# Local DuckDB warehouse. No credentials needed: it is just a file.
+owllens:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('OWL_DATA_DIR', '../data') }}/warehouse/owllens.duckdb"
+      threads: 4
+      # Where models materialized as "external" (gold) are written as Parquet.
+      external_root: "{{ env_var('OWL_DATA_DIR', '../data') }}/gold"

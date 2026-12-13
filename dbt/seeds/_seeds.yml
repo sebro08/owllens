@@ -1,0 +1,32 @@
+version: 2
+
+seeds:
+  - name: cr_cantons
+    description: >
+      Reference list of the Costa Rican cantons used by the generator, with their
+      province and MIDEPLAN planning region (simplified). Used to give every client
+      a region, including clients whose canton has no branch.
+    config:
+      column_types:
+        province: varchar
+        canton: varchar
+        region: varchar
+    columns:
+      - name: canton
+        data_tests: [unique, not_null]
+      - name: province
+        data_tests: [not_null]
+      - name: region
+        data_tests: [not_null]
+
+  - name: cr_holidays
+    description: >
+      Simplified list of Costa Rican public holidays 2020-2026 (official dates,
+      without the Monday shifts some years applied). Educational, not an official calendar.
+    config:
+      column_types:
+        holiday_date: date
+        holiday_name: varchar
+    columns:
+      - name: holiday_date
+        data_tests: [unique, not_null]

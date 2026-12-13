@@ -1,0 +1,40 @@
+# Local Airflow for OwlLens: one container running "airflow standalone"
+# (scheduler, API server / UI, DAG processor and triggerer in one process,
+# metadata in SQLite). Good for a laptop; not a production setup.
+#
+#   docker compose -f orchestration/docker-compose.yml up --build -d
+#   UI: http://localhost:8080
+#   docker compose -f orchestration/docker-compose.yml down
+
+services:
+  airflow:
+    build:
+      context: ..
+      dockerfile: orchestration/Dockerfile
+    image: owllens-airflow:local
+    container_name: owllens-airflow
+    command: standalone
+    # On Linux, run as your own user so files written to data/ are yours:
+    #   AIRFLOW_UID=$(id -u) docker compose ... up
+    # On Windows (Docker Desktop) the default is fine.
+    user: "${AIRFLOW_UID:-50000}:0"
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/owllens/orchestration/dags
+      # Local only: open the UI without a login screen.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "30"
+      # Paths used by the DAG inside the container.
+      OWL_REPO_DIR: /opt/owllens
+      OWL_DATA_DIR: /opt/owllens/data
+      OWL_VENV: /opt/owl-venv
+    volumes:
+      # The whole repository, so DAGs, generator and dbt edits are live.
+      - ..:/opt/owllens
+      # Airflow's own state (SQLite DB, logs) stays in a named volume.
+      - airflow-home:/opt/airflow
+
+volumes:
+  airflow-home:

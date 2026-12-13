@@ -1,0 +1,171 @@
+version: 2
+
+models:
+  - name: silver_clients
+    description: >
+      Clean client master data, one row per client. Duplicates removed, province
+      matched to its canonical name, dates parsed, phones normalized, income typos
+      (x100) corrected and flagged. Missing income is kept NULL and flagged.
+    columns:
+      - name: client_id
+        description: Business key of the client (C000001).
+        data_tests: [unique, not_null]
+      - name: province
+        description: Canonical province name, after cleaning hand-typed variants.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["San José", "Alajuela", "Cartago", "Heredia", "Guanacaste", "Puntarenas", "Limón"]
+      - name: birth_date
+        description: Date of birth, parsed from ISO or DD/MM/YYYY.
+        data_tests: [not_null]
+      - name: phone
+        description: Phone number normalized to ####-####.
+      - name: monthly_income
+        description: Monthly income in income_currency, after fixing x100 typos. NULL when missing at the source.
+        data_tests: [non_negative]
+      - name: income_currency
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["CRC", "USD"]
+      - name: is_income_missing
+        description: True when the source had no income (kept NULL, not imputed).
+      - name: is_income_corrected
+        description: True when the income was more than 20x the median of its occupation and was divided by 100.
+      - name: home_branch_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('silver_branches')
+                field: branch_id
+
+  - name: silver_client_updates
+    description: Change log of income, marital status and canton. Source of the SCD type 2 dimension.
+    columns:
+      - name: change_id
+        data_tests: [unique, not_null]
+      - name: client_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('silver_clients')
+                field: client_id
+      - name: field_name
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["monthly_income", "marital_status", "canton"]
+
+  - name: silver_loans
+    description: Loans, typed, with principal and installment converted to CRC at the disbursement month rate.
+    columns:
+      - name: loan_id
+        data_tests: [unique, not_null]
+      - name: client_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('silver_clients')
+                field: client_id
+      - name: product_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('silver_products')
+                field: product_id
+      - name: principal_amount_crc
+        data_tests: [not_null, non_negative]
+
+  - name: silver_monthly_payments
+    description: Monthly payment snapshot per loan, deduplicated, with CRC amounts and a delinquency bucket.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["loan_id", "snapshot_month"]
+    columns:
+      - name: loan_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('silver_loans')
+                field: loan_id
+      - name: days_past_due
+        data_tests: [not_null, non_negative]
+      - name: loan_status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["active", "paid_off", "charged_off"]
+      - name: delinquency_bucket
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["0 current", "1-29", "30-59", "60-89", "90+"]
+      - name: is_amount_paid_missing
+        description: True when the source had no amount_paid. The value stays NULL.
+
+  - name: silver_transactions
+    description: >
+      Bank movements, deduplicated. Description normalized (raw text kept for ML),
+      negative debits fixed, amounts converted to CRC, extreme amounts flagged.
+    columns:
+      - name: transaction_id
+        data_tests: [unique, not_null]
+      - name: client_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('silver_clients')
+                field: client_id
+      - name: amount
+        description: Absolute amount in the original currency.
+        data_tests: [non_negative]
+      - name: amount_crc
+        data_tests: [not_null, non_negative]
+      - name: transaction_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["credit", "debit"]
+      - name: category_code
+        description: Category label from the source system. In week 3 the ML classifier learns to predict it from the description.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('silver_expense_categories')
+                field: category_code
+      - name: is_amount_outlier
+        description: More than 20x the client's median amount in that category. Flagged, not removed.
+
+  - name: silver_fx_rates
+    description: Monthly USD to CRC exchange rate.
+    columns:
+      - name: rate_month
+        data_tests: [unique, not_null]
+      - name: usd_crc_rate
+        data_tests:
+          - not_null
+          - between:
+              arguments:
+                min_value: 300
+                max_value: 900
+
+  - name: silver_products
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+
+  - name: silver_branches
+    columns:
+      - name: branch_id
+        data_tests: [unique, not_null]
+
+  - name: silver_expense_categories
+    columns:
+      - name: category_code
+        data_tests: [unique, not_null]

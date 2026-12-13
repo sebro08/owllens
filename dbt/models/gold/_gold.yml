@@ -1,0 +1,209 @@
+version: 2
+
+models:
+  # ---------------------------------------------------------------- dimensions
+  - name: dim_date
+    description: Calendar dimension with Costa Rican holidays. Key date_key = YYYYMMDD.
+    columns:
+      - name: date_key
+        data_tests: [unique, not_null]
+      - name: full_date
+        data_tests: [unique, not_null]
+
+  - name: dim_client
+    description: >
+      Client dimension, slowly changing type 2. One row per client version;
+      a new version starts each time income, marital status or canton changes.
+      Join facts on client_sk, or on client_id plus the event date between
+      valid_from (inclusive) and valid_to (exclusive).
+    columns:
+      - name: client_sk
+        description: Surrogate key of the version (hash of client_id and valid_from).
+        data_tests: [unique, not_null]
+      - name: client_id
+        description: Business key. Repeats once per version.
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: valid_to
+        description: Exclusive end of validity. 9999-12-31 for the current version.
+        data_tests: [not_null]
+      - name: is_current
+        description: True for the latest version of each client.
+      - name: income_segment
+        description: Income band in CRC, used to slice the delinquency cube.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["1 low (<500k)", "2 lower-middle (500k-1M)", "3 middle (1M-2M)", "4 upper-middle (2M-4M)", "5 high (4M+)", "unknown"]
+      - name: region
+        description: MIDEPLAN planning region of the client's canton in that version.
+        data_tests: [not_null]
+      - name: age_band
+        description: Age band at the observation date used by the ML target (var observation_month).
+
+  - name: dim_product
+    description: Loan products (type and currency).
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+      - name: product_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["personal", "vehicle", "mortgage", "credit_card"]
+
+  - name: dim_branch
+    description: Branches with canton, province and region.
+    columns:
+      - name: branch_id
+        data_tests: [unique, not_null]
+
+  - name: dim_expense_category
+    description: Spending categories for bank movements.
+    columns:
+      - name: category_code
+        data_tests: [unique, not_null]
+
+  # --------------------------------------------------------------------- facts
+  - name: fact_loans
+    description: "Grain: one row per loan at disbursement."
+    columns:
+      - name: loan_id
+        data_tests: [unique, not_null]
+      - name: client_sk
+        description: Client version valid on the disbursement date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_client')
+                field: client_sk
+      - name: product_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_id
+      - name: branch_id
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_branch')
+                field: branch_id
+      - name: disbursement_date_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: installment_to_income
+        description: Installment over monthly income at origination (debt-to-income of this loan).
+
+  - name: fact_monthly_payments
+    description: "Grain: one row per loan and month (periodic snapshot)."
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["loan_id", "snapshot_month"]
+    columns:
+      - name: loan_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fact_loans')
+                field: loan_id
+      - name: client_sk
+        description: Client version valid at the end of the snapshot month.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_client')
+                field: client_sk
+      - name: snapshot_date_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: outstanding_balance_crc
+        data_tests: [not_null, non_negative]
+      - name: months_on_book
+        description: Months since the disbursement month (0 in the disbursement month).
+        data_tests: [non_negative]
+      - name: is_30_plus
+        description: Active loan with 30 or more days past due.
+
+  - name: fact_transactions
+    description: "Grain: one row per bank movement. Written as Parquet partitioned by year and month."
+    columns:
+      - name: transaction_id
+        data_tests: [unique, not_null]
+      - name: client_sk
+        data_tests: [not_null]
+      - name: category_code
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_expense_category')
+                field: category_code
+      - name: date_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+  # --------------------------------------------------------------------- cubes
+  - name: cube_delinquency
+    description: >
+      Delinquency cube. GROUP BY month, CUBE(product_type, income_segment, region):
+      every combination of the three dimensions per month. 'Total' marks a
+      rolled-up dimension; grouping_level counts how many were rolled up.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["snapshot_month", "product_type", "income_segment", "region"]
+    columns:
+      - name: delinquency_rate_30
+        description: Balance 30+ days past due over active balance.
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: delinquency_rate_90
+        description: Balance 90+ days past due over active balance.
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: cube_vintage
+    description: >
+      Vintage analysis by disbursement month (cohort) and months on book.
+      GROUPING SETS per product type and for all products ('Total').
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["cohort_month", "product_type", "months_on_book"]
+    columns:
+      - name: ever_30_plus_rate
+        description: Share of the cohort that has ever been 30+ days past due by this month on book.
+        data_tests:
+          - between:
+              arguments:
+                min_value: 0
+                max_value: 1
+
+  - name: cube_portfolio
+    description: >
+      Portfolio evolution per month: current, late, delinquent and charged-off balance,
+      plus new disbursements. ROLLUP(product_type, product_id) follows the product hierarchy.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: ["snapshot_month", "product_type", "product_id"]

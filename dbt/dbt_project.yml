@@ -1,0 +1,39 @@
+# OwlLens dbt project: bronze (Parquet) -> silver (clean) -> gold (star schema + OLAP cubes).
+name: owllens
+version: "0.2.0"
+config-version: 2
+
+flags:
+  send_anonymous_usage_stats: false
+profile: owllens
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+analysis-paths: ["analyses"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Root of the data folder (bronze lives in <data_dir>/bronze).
+  # tasks.ps1, the Makefile and Airflow pass OWL_DATA_DIR as an absolute path.
+  data_dir: "{{ env_var('OWL_DATA_DIR', '../data') }}"
+  # Observation date for the ML target (must match generator/config.py).
+  observation_month: "2025-12-01"
+
+seeds:
+  owllens:
+    +schema: ref
+
+models:
+  owllens:
+    silver:
+      +schema: silver
+      +materialized: table
+    gold:
+      +schema: gold
+      # "external" = dbt-duckdb writes the model to Parquet (data/gold/<model>.parquet)
+      # and creates a view over it. The Parquet files are the gold layer that the
+      # ML code and the dashboard read, and what would be uploaded to S3/Athena later.
+      +materialized: external
