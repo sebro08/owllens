@@ -1,10 +1,12 @@
-"""OwlLens end-to-end pipeline: synthetic data -> bronze -> silver -> gold.
+"""OwlLens end-to-end pipeline: synthetic data -> bronze -> silver -> gold -> ML.
 
 Each task is a shell command, the same one you would type by hand, so the DAG
 is easy to read and to debug. dbt runs one layer at a time: if silver fails its
 tests, gold is not built and the failed task shows exactly where it broke.
 
-Weeks 3 and 4 will add: features -> model training -> batch scoring.
+After gold, the ML stage builds the feature table, trains the transaction
+classifier and the credit risk model (both tracked in MLflow). Week 4 will
+add batch scoring.
 """
 
 from __future__ import annotations
@@ -24,11 +26,20 @@ DBT = f"{VENV}/bin/dbt"
 # Every dbt call runs from the dbt folder with the project's own profiles.yml.
 DBT_CMD = f"cd {REPO}/dbt && {DBT} --no-use-colors"
 DBT_ARGS = "--profiles-dir ."
-ENV = {"OWL_DATA_DIR": DATA, "PATH": f"{VENV}/bin:/usr/local/bin:/usr/bin:/bin"}
+# MLflow store for runs made inside the container. It is kept apart from the
+# one on Windows (mlruns/mlflow.db) because MLflow stores absolute artifact
+# paths, and /opt/owllens/... does not exist on Windows (nor C:/... in Linux).
+MLRUNS = f"{REPO}/mlruns/airflow"
+ENV = {
+    "OWL_DATA_DIR": DATA,
+    "PATH": f"{VENV}/bin:/usr/local/bin:/usr/bin:/bin",
+    "MLFLOW_TRACKING_URI": f"sqlite:///{MLRUNS}/mlflow.db",
+    "OWL_MLFLOW_ARTIFACTS": f"{MLRUNS}/artifacts",
+}
 
 with DAG(
     dag_id="owllens_pipeline",
-    description="Generate synthetic credit data and build the silver and gold layers with dbt",
+    description="Generate synthetic credit data, build silver and gold with dbt, and train the ML models",
     start_date=datetime(2026, 1, 1),
     schedule=None,  # manual trigger: the data is synthetic, there is nothing new to wait for
     catchup=False,
@@ -80,4 +91,26 @@ with DAG(
         env=ENV,
     )
 
-    generate_bronze >> prepare_folders >> dbt_seed >> dbt_build_silver >> dbt_build_gold >> dbt_docs
+    # ML reads only the gold Parquet files (read-only), so these tasks can run
+    # in parallel with the dbt docs.
+    ml_features = BashOperator(
+        task_id="ml_features",
+        bash_command=f"cd {REPO} && {PY} -m ml features",
+        env=ENV,
+    )
+
+    ml_classify = BashOperator(
+        task_id="ml_transaction_classifier",
+        bash_command=f"cd {REPO} && {PY} -m ml classify",
+        env=ENV,
+    )
+
+    ml_train = BashOperator(
+        task_id="ml_train_risk_model",
+        bash_command=f"cd {REPO} && {PY} -m ml train",
+        env=ENV,
+    )
+
+    generate_bronze >> prepare_folders >> dbt_seed >> dbt_build_silver >> dbt_build_gold
+    dbt_build_gold >> [dbt_docs, ml_features, ml_classify]
+    ml_features >> ml_train

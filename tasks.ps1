@@ -8,13 +8,16 @@
     .\owl generate --clients 2000   # any extra flags go to the generator
     .\owl dbt                       # build silver and gold with dbt (models + tests)
     .\owl dbt --select silver       # any extra flags go to "dbt build"
-    .\owl pipeline                  # generate + dbt
+    .\owl ml                        # features + transaction classifier + risk model (MLflow)
+    .\owl ml train                  # only one step: features | classify | train | all
+    .\owl mlflow-ui                 # MLflow UI at http://localhost:5000
+    .\owl pipeline                  # generate + dbt + ml
     .\owl test
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("help", "setup", "generate", "dbt", "docs", "pipeline", "test", "lint", "format",
-                 "airflow-up", "airflow-down", "clean", "all")]
+    [ValidateSet("help", "setup", "generate", "dbt", "docs", "ml", "mlflow-ui", "pipeline", "test", "lint",
+                 "format", "airflow-up", "airflow-down", "clean", "all")]
     [string]$Task = "help",
 
     [Parameter(Position = 1, ValueFromRemainingArguments = $true)]
@@ -59,7 +62,9 @@ switch ($Task) {
         Write-Host "  generate      Genera los datos sinteticos en data\bronze (acepta flags extra)"
         Write-Host "  dbt           Construye silver y gold con dbt: seeds, modelos y tests (acepta flags de dbt build)"
         Write-Host "  docs          Genera la documentacion de dbt y la abre en http://localhost:8081"
-        Write-Host "  pipeline      generate + dbt"
+        Write-Host "  ml            ML: features, clasificador de movimientos y modelo de riesgo (acepta un paso: features|classify|train)"
+        Write-Host "  mlflow-ui     Abre la interfaz de MLflow en http://localhost:5000 (experimentos)"
+        Write-Host "  pipeline      generate + dbt + ml"
         Write-Host "  test          Ejecuta los tests de Python"
         Write-Host "  lint          Revisa el estilo del codigo (ruff)"
         Write-Host "  format        Formatea el codigo (ruff format)"
@@ -81,17 +86,24 @@ switch ($Task) {
     "generate" { Assert-Venv; Invoke-Py -m generator @Rest }
     "dbt"      { Assert-Venv; Invoke-Dbt build @Rest }
     "docs"     { Assert-Venv; Invoke-Dbt docs generate; Invoke-Dbt docs serve --port 8081 }
-    "pipeline" { Assert-Venv; Invoke-Py -m generator @Rest; Invoke-Dbt build }
+    "ml"       { Assert-Venv; Invoke-Py -m ml @Rest }
+    "mlflow-ui" {
+        Assert-Venv
+        # Same local store the ML code writes to (mlruns\mlflow.db). Stop with Ctrl+C.
+        Write-Host "MLflow UI en http://localhost:5000 (Ctrl+C para detener)" -ForegroundColor Green
+        Invoke-Py -m mlflow ui --backend-store-uri "sqlite:///mlruns/mlflow.db" --port 5000
+    }
+    "pipeline" { Assert-Venv; Invoke-Py -m generator @Rest; Invoke-Dbt build; Invoke-Py -m ml }
     "test"     { Assert-Venv; Invoke-Py -m pytest @Rest }
     "lint" {
         Assert-Venv
-        Invoke-Py -m ruff check generator tests orchestration
-        Invoke-Py -m ruff format --check generator tests orchestration
+        Invoke-Py -m ruff check generator ml tests orchestration
+        Invoke-Py -m ruff format --check generator ml tests orchestration
     }
     "format" {
         Assert-Venv
-        Invoke-Py -m ruff format generator tests orchestration
-        Invoke-Py -m ruff check --fix generator tests orchestration
+        Invoke-Py -m ruff format generator ml tests orchestration
+        Invoke-Py -m ruff check --fix generator ml tests orchestration
     }
     "airflow-up" {
         docker compose -f $Compose up --build -d
@@ -100,11 +112,12 @@ switch ($Task) {
     }
     "airflow-down" { docker compose -f $Compose down }
     "clean" {
-        foreach ($p in @("data\bronze", "data\ground_truth", "data\silver", "data\gold", "data\warehouse",
+        # mlruns (experiment history) is kept on purpose; delete it by hand to start over.
+        foreach ($p in @("data\bronze", "data\ground_truth", "data\silver", "data\gold", "data\warehouse", "data\ml",
                          "dbt\target", "dbt\logs", ".pytest_cache", ".ruff_cache")) {
             if (Test-Path $p) { Remove-Item -Recurse -Force $p; Write-Host "Borrado $p" }
         }
         Get-ChildItem -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
     }
-    "all" { Assert-Venv; Invoke-Py -m generator; Invoke-Dbt build; Invoke-Py -m pytest }
+    "all" { Assert-Venv; Invoke-Py -m generator; Invoke-Dbt build; Invoke-Py -m ml; Invoke-Py -m pytest }
 }

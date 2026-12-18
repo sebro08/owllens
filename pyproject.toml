@@ -1,6 +1,6 @@
 [project]
 name = "owllens"
-version = "0.2.0"
+version = "0.3.0"
 description = "OwlLens: credit risk data platform for a fictitious Costa Rican lender (portfolio project)."
 readme = "README.md"
 requires-python = ">=3.11"
