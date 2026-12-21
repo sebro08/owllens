@@ -69,32 +69,32 @@ FEATURE_LABELS_ES = {
     "age": "Edad",
     "monthly_income_crc": "Ingreso mensual declarado",
     "is_income_missing": "Ingreso no declarado",
-    "employment_tenure_years": "Antiguedad laboral",
-    "customer_tenure_months": "Antiguedad como cliente",
-    "n_active_loans": "Cantidad de prestamos activos",
+    "employment_tenure_years": "Antigüedad laboral",
+    "customer_tenure_months": "Antigüedad como cliente",
+    "n_active_loans": "Cantidad de préstamos activos",
     "total_installment_crc": "Cuota mensual total",
     "total_balance_crc": "Saldo total adeudado",
     "debt_to_income": "Cuota sobre ingreso (DTI)",
-    "avg_interest_rate": "Tasa de interes promedio",
-    "min_months_on_book": "Meses desde el prestamo mas reciente",
-    "has_credit_card": "Tiene tarjeta de credito",
+    "avg_interest_rate": "Tasa de interés promedio",
+    "min_months_on_book": "Meses desde el préstamo más reciente",
+    "has_credit_card": "Tiene tarjeta de crédito",
     "has_mortgage": "Tiene hipoteca",
-    "has_usd_loan": "Tiene prestamo en dolares",
-    "current_dpd": "Dias de atraso actuales",
+    "has_usd_loan": "Tiene préstamo en dólares",
+    "current_dpd": "Días de atraso actuales",
     "max_dpd_12m": "Peor atraso en 12 meses",
     "late_months_12m": "Meses con atraso en 12 meses",
     "delinquent_months_12m": "Meses en mora (30+) en 12 meses",
     "paid_to_due_6m": "Pagado sobre cuota exigible (6 meses)",
     "avg_income_6m": "Ingreso promedio depositado (6 meses)",
     "income_cv_6m": "Inestabilidad del ingreso (6 meses)",
-    "income_trend_3m": "Tendencia del ingreso (ultimos 3 meses)",
+    "income_trend_3m": "Tendencia del ingreso (últimos 3 meses)",
     "months_without_income_6m": "Meses sin ingreso (6 meses)",
     "spend_to_income_6m": "Gasto sobre ingreso (6 meses)",
     "fixed_costs_to_income_6m": "Gastos fijos sobre ingreso (6 meses)",
     "gambling_share_6m": "Gasto en juegos de azar (6 meses)",
     "other_debt_share_6m": "Pagos a otras deudas (6 meses)",
     "avg_tx_per_month_6m": "Movimientos por mes (6 meses)",
-    "occupation": "Ocupacion",
+    "occupation": "Ocupación",
     "employment_sector": "Sector laboral",
     "marital_status": "Estado civil",
 }
@@ -275,7 +275,7 @@ select
     c.occupation, c.employment_sector, c.marital_status,
     c.region, c.age_band, c.gender, c.income_segment
 from population p
-join target t using (obs_month, client_id)
+left join target t using (obs_month, client_id)  -- empty when scoring today (no future yet)
 join client c using (obs_month, client_id)
 left join pay_hist h using (obs_month, client_id)
 left join behaviour b using (obs_month, client_id)
@@ -283,7 +283,18 @@ order by p.obs_month, p.client_id
 """
 
 
-def build_features(con: duckdb.DuckDBPyConnection, cfg: MLConfig, obs_months: list[date] | None = None) -> pd.DataFrame:
+def build_features(
+    con: duckdb.DuckDBPyConnection,
+    cfg: MLConfig,
+    obs_months: list[date] | None = None,
+    with_target: bool = True,
+) -> pd.DataFrame:
+    """Feature table for the given observation months.
+
+    with_target=True (training): keep only rows whose 12-month future is known.
+    with_target=False (batch scoring): the observation month is "today", the
+    future does not exist yet, so the target column is left empty.
+    """
     if obs_months is None:
         obs_months = observation_months(con, cfg)
     params = {
@@ -297,7 +308,11 @@ def build_features(con: duckdb.DuckDBPyConnection, cfg: MLConfig, obs_months: li
     df["obs_month"] = pd.to_datetime(df["obs_month"])
     for col in CATEGORICAL_FEATURES + AUDIT_COLUMNS:
         df[col] = df[col].fillna("unknown").astype(str)
-    df[TARGET] = df[TARGET].astype(int)
+    if with_target:
+        df = df[df[TARGET].notna()].reset_index(drop=True)
+        df[TARGET] = df[TARGET].astype(int)
+    else:
+        df[TARGET] = df[TARGET].astype("Int64")
     return df
 
 

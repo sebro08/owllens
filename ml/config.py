@@ -71,6 +71,11 @@ class MLConfig:
         return self.ml_dir / "reports"
 
     @property
+    def scores_dir(self) -> Path:
+        """Batch scoring output (week 4): read by the dashboard."""
+        return self.data_dir / "scores"
+
+    @property
     def features_path(self) -> Path:
         return self.ml_dir / "features.parquet"
 

@@ -5,8 +5,9 @@ is easy to read and to debug. dbt runs one layer at a time: if silver fails its
 tests, gold is not built and the failed task shows exactly where it broke.
 
 After gold, the ML stage builds the feature table, trains the transaction
-classifier and the credit risk model (both tracked in MLflow). Week 4 will
-add batch scoring.
+classifier and the credit risk model (both tracked in MLflow). The last task
+scores the whole portfolio with the champion model (week 4); the dashboard
+reads that output.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ ENV = {
 
 with DAG(
     dag_id="owllens_pipeline",
-    description="Generate synthetic credit data, build silver and gold with dbt, and train the ML models",
+    description="Synthetic credit data -> dbt silver and gold -> ML models -> batch scoring of the portfolio",
     start_date=datetime(2026, 1, 1),
     schedule=None,  # manual trigger: the data is synthetic, there is nothing new to wait for
     catchup=False,
@@ -111,6 +112,14 @@ with DAG(
         env=ENV,
     )
 
+    # Batch scoring: every client with an open loan gets PD, score, risk band and
+    # its top risk drivers, written to data/scores (Parquet + run metadata).
+    ml_score = BashOperator(
+        task_id="ml_batch_scoring",
+        bash_command=f"cd {REPO} && {PY} -m ml score",
+        env=ENV,
+    )
+
     generate_bronze >> prepare_folders >> dbt_seed >> dbt_build_silver >> dbt_build_gold
     dbt_build_gold >> [dbt_docs, ml_features, ml_classify]
-    ml_features >> ml_train
+    ml_features >> ml_train >> ml_score

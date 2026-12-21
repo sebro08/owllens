@@ -1,0 +1,85 @@
+# Streamlit settings for the OwlLens dashboard (run from the repo root:
+#   .\owl dashboard   or   streamlit run dashboard/app.py)
+#
+# The theme is the OwlLens identity: a twilight-indigo sidebar (the owl's
+# night), mist-grey pages, and amber (the owl's iris) as the only accent.
+# Fonts are served from dashboard/static/fonts, so nothing is loaded from the
+# internet: Bitter (slab serif) for headings and figures, Source Sans 3 for text.
+
+[server]
+enableStaticServing = true
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#a7660f"
+backgroundColor = "#f2f4f8"
+secondaryBackgroundColor = "#e6e9f0"
+textColor = "#1c2230"
+linkColor = "#7e4a0c"
+borderColor = "#d9dde6"
+showWidgetBorder = true
+baseRadius = "6px"
+buttonRadius = "4px"
+font = "SourceSans3, sans-serif"
+headingFont = "Bitter, serif"
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+baseFontSize = 16
+dataframeHeaderBackgroundColor = "#eef0f5"
+chartCategoricalColors = ["#3d5a99", "#1f9a84", "#c98516", "#b0457a"]
+chartSequentialColors = ["#f6e7cc", "#ecd3a3", "#dfa64f", "#c98516", "#a7660f", "#7e4a0c", "#563107"]
+
+[[theme.fontFaces]]
+family = "Bitter"
+url = "app/static/fonts/bitter-latin-500-normal.woff2"
+weight = 500
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Bitter"
+url = "app/static/fonts/bitter-latin-600-normal.woff2"
+weight = 600
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Bitter"
+url = "app/static/fonts/bitter-latin-700-normal.woff2"
+weight = 700
+style = "normal"
+
+[[theme.fontFaces]]
+family = "SourceSans3"
+url = "app/static/fonts/source-sans-3-latin-400-normal.woff2"
+weight = 400
+style = "normal"
+
+[[theme.fontFaces]]
+family = "SourceSans3"
+url = "app/static/fonts/source-sans-3-latin-400-italic.woff2"
+weight = 400
+style = "italic"
+
+[[theme.fontFaces]]
+family = "SourceSans3"
+url = "app/static/fonts/source-sans-3-latin-600-normal.woff2"
+weight = 600
+style = "normal"
+
+[[theme.fontFaces]]
+family = "SourceSans3"
+url = "app/static/fonts/source-sans-3-latin-700-normal.woff2"
+weight = 700
+style = "normal"
+
+[theme.sidebar]
+backgroundColor = "#1f2a44"
+secondaryBackgroundColor = "#2b3756"
+textColor = "#e3e7f0"
+primaryColor = "#e0a64a"
+borderColor = "#34405f"

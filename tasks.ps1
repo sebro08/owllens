@@ -11,12 +11,14 @@
     .\owl ml                        # features + transaction classifier + risk model (MLflow)
     .\owl ml train                  # only one step: features | classify | train | all
     .\owl mlflow-ui                 # MLflow UI at http://localhost:5000
+    .\owl score                     # batch scoring of the whole portfolio -> data\scores
+    .\owl dashboard                 # Streamlit dashboard at http://localhost:8501
     .\owl pipeline                  # generate + dbt + ml
     .\owl test
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet("help", "setup", "generate", "dbt", "docs", "ml", "mlflow-ui", "pipeline", "test", "lint",
+    [ValidateSet("help", "setup", "generate", "dbt", "docs", "ml", "mlflow-ui", "score", "dashboard", "pipeline", "test", "lint",
                  "format", "airflow-up", "airflow-down", "clean", "all")]
     [string]$Task = "help",
 
@@ -62,9 +64,11 @@ switch ($Task) {
         Write-Host "  generate      Genera los datos sinteticos en data\bronze (acepta flags extra)"
         Write-Host "  dbt           Construye silver y gold con dbt: seeds, modelos y tests (acepta flags de dbt build)"
         Write-Host "  docs          Genera la documentacion de dbt y la abre en http://localhost:8081"
-        Write-Host "  ml            ML: features, clasificador de movimientos y modelo de riesgo (acepta un paso: features|classify|train)"
+        Write-Host "  ml            ML: features, clasificador, modelo de riesgo y scoring (acepta un paso: features|classify|train|score)"
         Write-Host "  mlflow-ui     Abre la interfaz de MLflow en http://localhost:5000 (experimentos)"
-        Write-Host "  pipeline      generate + dbt + ml"
+        Write-Host "  score         Scoring por lotes de toda la cartera con el modelo campeon (data\scores)"
+        Write-Host "  dashboard     Abre el dashboard de Streamlit en http://localhost:8501"
+        Write-Host "  pipeline      generate + dbt + ml (incluye el scoring)"
         Write-Host "  test          Ejecuta los tests de Python"
         Write-Host "  lint          Revisa el estilo del codigo (ruff)"
         Write-Host "  format        Formatea el codigo (ruff format)"
@@ -93,17 +97,24 @@ switch ($Task) {
         Write-Host "MLflow UI en http://localhost:5000 (Ctrl+C para detener)" -ForegroundColor Green
         Invoke-Py -m mlflow ui --backend-store-uri "sqlite:///mlruns/mlflow.db" --port 5000
     }
+    "score"    { Assert-Venv; Invoke-Py -m ml score @Rest }
+    "dashboard" {
+        Assert-Venv
+        # Run from the repo root so Streamlit finds .streamlit\config.toml (theme and fonts). Stop with Ctrl+C.
+        Write-Host "Dashboard en http://localhost:8501 (Ctrl+C para detener)" -ForegroundColor Green
+        Invoke-Py -m streamlit run dashboard/app.py --server.port 8501 @Rest
+    }
     "pipeline" { Assert-Venv; Invoke-Py -m generator @Rest; Invoke-Dbt build; Invoke-Py -m ml }
     "test"     { Assert-Venv; Invoke-Py -m pytest @Rest }
     "lint" {
         Assert-Venv
-        Invoke-Py -m ruff check generator ml tests orchestration
-        Invoke-Py -m ruff format --check generator ml tests orchestration
+        Invoke-Py -m ruff check generator ml tests orchestration dashboard
+        Invoke-Py -m ruff format --check generator ml tests orchestration dashboard
     }
     "format" {
         Assert-Venv
-        Invoke-Py -m ruff format generator ml tests orchestration
-        Invoke-Py -m ruff check --fix generator ml tests orchestration
+        Invoke-Py -m ruff format generator ml tests orchestration dashboard
+        Invoke-Py -m ruff check --fix generator ml tests orchestration dashboard
     }
     "airflow-up" {
         docker compose -f $Compose up --build -d
@@ -113,7 +124,7 @@ switch ($Task) {
     "airflow-down" { docker compose -f $Compose down }
     "clean" {
         # mlruns (experiment history) is kept on purpose; delete it by hand to start over.
-        foreach ($p in @("data\bronze", "data\ground_truth", "data\silver", "data\gold", "data\warehouse", "data\ml",
+        foreach ($p in @("data\bronze", "data\ground_truth", "data\silver", "data\gold", "data\warehouse", "data\ml", "data\scores",
                          "dbt\target", "dbt\logs", ".pytest_cache", ".ruff_cache")) {
             if (Test-Path $p) { Remove-Item -Recurse -Force $p; Write-Host "Borrado $p" }
         }

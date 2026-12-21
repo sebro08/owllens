@@ -9,16 +9,12 @@ train / validation / test split without shared clients.
 from __future__ import annotations
 
 import json
-from dataclasses import replace
-from pathlib import Path
 
 import duckdb
 import numpy as np
 import pandas as pd
 import pytest
 
-from generator.config import GeneratorConfig
-from generator.pipeline import run as generate
 from ml.config import MLConfig
 from ml.features import FEATURES, TARGET, build_features, observation_months
 from ml.metrics import best_threshold, ks_statistic
@@ -87,34 +83,8 @@ def test_text_normalization():
 
 # ---------------------------------------------------------------- end to end
 
-dbt_main = pytest.importorskip("dbt.cli.main")
-DBT_DIR = Path(__file__).resolve().parents[1] / "dbt"
-# 20 months of movements: just enough for a 6-month lookback before the first
-# observation month and 12 months of payments after the last one.
-SMALL = GeneratorConfig(n_clients=2000, transaction_months=20)
-
-
-@pytest.fixture(scope="module")
-def gold(tmp_path_factory) -> Path:
-    data = tmp_path_factory.mktemp("ml_data")
-    generate(SMALL, data, log=lambda *_: None)
-    (data / "warehouse").mkdir()
-    (data / "gold").mkdir()
-    mp = pytest.MonkeyPatch()
-    mp.setenv("OWL_DATA_DIR", data.as_posix())
-    args = [
-        "build",
-        "--project-dir", str(DBT_DIR),
-        "--profiles-dir", str(DBT_DIR),
-        "--target-path", str(data / "dbt_target"),
-        "--log-path", str(data / "dbt_logs"),
-        "--exclude", "test_type:data",  # data tests already run in test_dbt.py
-        "--quiet",
-    ]  # fmt: skip
-    result = dbt_main.dbtRunner().invoke(args)
-    mp.undo()
-    assert result.success, f"dbt build failed: {result.exception or result.result}"
-    return data
+# The `gold` and `trained` fixtures live in conftest.py (shared with the
+# scoring and dashboard tests, so the small dataset is built only once).
 
 
 @pytest.fixture(scope="module")
@@ -181,16 +151,8 @@ def test_split_has_no_shared_clients(feats):
     assert split.train["obs_month"].max() < split.valid["obs_month"].min() <= split.test["obs_month"].min()
 
 
-def test_training_end_to_end(gold, tmp_path, monkeypatch, feats):
-    from ml import risk_model
-
-    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
-    monkeypatch.setenv("OWL_MLFLOW_ARTIFACTS", str(tmp_path / "artifacts"))
-    cfg = replace(MLConfig(data_dir=gold))
-    cfg.ml_dir.mkdir(parents=True, exist_ok=True)
-    feats.to_parquet(cfg.features_path, index=False)
-    summary = risk_model.run(cfg, log=lambda *_: None)
-
+def test_training_end_to_end(trained):
+    cfg, summary = trained
     assert summary["champion"] in {"scorecard", "lightgbm"}
     for r in summary["results"].values():
         assert r["test"]["auc"] > 0.6  # clearly better than a coin

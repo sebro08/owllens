@@ -183,7 +183,7 @@ Airflow escribe en otro almacén (`mlruns/airflow/`) porque MLflow guarda rutas 
 - Con 10.000 clientes el test es chico (~85 impagos) y las diferencias entre modelos no son significativas.
 - El generador no tiene ciclo económico: el split "solapado" no se ve afectado por una crisis. Con datos reales el split estricto sería obligatorio.
 - Las PDs no se recalibraron (por ejemplo, con regresión isotónica). Están cerca de la tasa real, pero en producción se monitorearía.
-- Semana 4: scoring por lotes de toda la cartera con `risk_champion.joblib`, y el dashboard con las vistas de morosidad, cartera con scores y explicación de un cliente.
+- Semana 4 (hecha): scoring por lotes de toda la cartera con `risk_champion.joblib` y el dashboard. Ver [scoring-dashboard.md](scoring-dashboard.md).
 
 ## Preguntas de entrevista que cubre esta semana
 
